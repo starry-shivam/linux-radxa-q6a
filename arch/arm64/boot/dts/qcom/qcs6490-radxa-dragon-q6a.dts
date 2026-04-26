@@ -243,10 +243,6 @@
 			no-map;
 		};
 
-		adsp_rpc_remote_heap_mem: adsp-rpc-remote-heap@c6500000 {
-			reg = <0x0 0xc6500000 0x0 0x800000>;
-			no-map;
-		};
 	};
 
 	thermal-zones {
