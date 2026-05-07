@@ -29,6 +29,7 @@ if command -v ccache >/dev/null 2>&1 && [ -d /usr/lib/ccache ]; then
 fi
 
 DO_PACKAGE=false
+DO_DEB_PACKAGE=false
 CLEAN_BUILD=false
 REGENERATE_SCRIPTS=false
 
@@ -131,18 +132,20 @@ build_kernel() {
         O=$OUT_DIR \
         INSTALL_DTBS_PATH="$KERNEL_PATH/$OUT_DIR/dtbinst" dtbs_install
 
-    echo -e "${blue}Preparing headers payload...${clear}"
-    rm -rf $KERNEL_PATH/$OUT_DIR/build-pkg
-    rm -rf "$OUT_DIR/build-pkg"
-    (
-        cd "$OUT_DIR"
-        srctree="$KERNEL_PATH" \
-        SRCARCH="$ARCH" \
-        MAKE=make \
-        "$KERNEL_PATH/scripts/package/install-extmod-build" \
-        "$KERNEL_PATH/$OUT_DIR/build-pkg"
-    )
-    overlay_arm64_scripts
+    if [ "$DO_PACKAGE" = true ]; then
+        echo -e "${blue}Preparing headers payload...${clear}"
+        rm -rf $KERNEL_PATH/$OUT_DIR/build-pkg
+        rm -rf "$OUT_DIR/build-pkg"
+        (
+            cd "$OUT_DIR"
+            srctree="$KERNEL_PATH" \
+            SRCARCH="$ARCH" \
+            MAKE=make \
+            "$KERNEL_PATH/scripts/package/install-extmod-build" \
+            "$KERNEL_PATH/$OUT_DIR/build-pkg"
+        )
+        overlay_arm64_scripts
+    fi
 
     echo -e "${blue}Writing metadata...${clear}"
     BUILD_TS=$(date -u +%Y%m%d%H%M)
@@ -168,6 +171,33 @@ package_kernel() {
     echo -e "${green}Package build complete${clear}"
 }
 
+package_deb_kernel() {
+    local build_ts deb_pkgversion
+
+    echo -e "${blue}Building Debian packages (bindeb-pkg)...${clear}"
+
+    if [ -f "$OUT_DIR/metadata.env" ]; then
+        source "$OUT_DIR/metadata.env"
+        deb_pkgversion="${PKGVER:-$(date -u +%Y%m%d%H%M)}-${PKGREL:-1}"
+    else
+        build_ts=$(date -u +%Y%m%d%H%M)
+        deb_pkgversion="${build_ts}-1"
+    fi
+
+    export KDEB_PKGVERSION="${KDEB_PKGVERSION:-$deb_pkgversion}"
+    export KDEB_SOURCENAME="${KDEB_SOURCENAME:-linux-radxa-q6a}"
+
+    make ARCH=$ARCH LLVM=1 \
+        O=$OUT_DIR -j$(nproc) \
+        bindeb-pkg || {
+        echo -e "${red}Debian packaging failed!${clear}"
+        exit 1
+    }
+
+    echo -e "${green}Debian package build complete${clear}"
+    echo -e "${green}Find .deb files in ${KERNEL_PATH}/..${clear}"
+}
+
 # ---------------- ARG PARSE ----------------
 
 while [[ $# -gt 0 ]]; do
@@ -177,6 +207,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --pkg)
             DO_PACKAGE=true
+            ;;
+        --deb)
+            DO_DEB_PACKAGE=true
             ;;
         --regenerate-scripts)
             REGENERATE_SCRIPTS=true
@@ -204,4 +237,8 @@ build_kernel
 
 if [ "$DO_PACKAGE" = true ]; then
     package_kernel
+fi
+
+if [ "$DO_DEB_PACKAGE" = true ]; then
+    package_deb_kernel
 fi
